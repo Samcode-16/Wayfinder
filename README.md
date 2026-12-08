@@ -88,7 +88,7 @@ Runs seamlessly on **free-tier LLM providers** (Groq, Google Gemini, Hugging Fac
 ## 🌟 Key Highlights & Engineering Features
 
 * **Stateful Multi-Agent Orchestration**: Built on a cyclic Directed Acyclic Graph (DAG) using **LangGraph** with checkpoint persistence via **SQLite**, surviving server restarts and page refreshes.
-* **Parallel Agent Fan-Out & Fan-In**: Concurrently dispatches 4 specialized agents (*Flights*, *Stays*, *Attractions*, *Weather*) in a single superstep to reduce end-to-end latency by over 60%.
+* **Parallel Agent Fan-Out & Fan-In**: Concurrently dispatches 4 specialized agents (*Flights*, *Stays*, *Attractions*, *Weather*) in a single superstep rather than running them sequentially.
 * **Human-in-the-Loop (HITL) Interruption**: Utilizes LangGraph's native `interrupt()` to dynamically pause execution when information is missing (clarification) or when user approval/feedback is required.
 * **Interactive Flight & Stay Selection**: Travelers can pick different flights or hotels from search results; the agent deterministically **re-prices** the trip and dynamically **re-plans** the itinerary around the new base.
 * **Deterministic Budget Optimization**: Solves flight-time vs. cost trade-offs and hotel ratings deterministically with Python unit-tested scoring algorithms, rather than leaving arithmetic to LLM hallucinations.
@@ -143,7 +143,7 @@ flowchart TD
 | **State Persistence** | Checkpoint state to disk per thread; resume interrupts | SQLite checkpointer (`AsyncSqliteSaver`) |
 | **LLM Reliability** | Multi-provider fallback chain with identical structured outputs | `langchain_core`, Groq, Google Generative AI, HF |
 | **Human-in-the-Loop** | Native workflow suspension with resumable payloads | LangGraph `interrupt()`, FastAPI `Command(resume=...)` |
-| **Latency Reduction** | Non-blocking concurrent execution of data fetchers | `asyncio.gather` across flight, hotel, place, weather nodes |
+| **Latency Reduction** | Non-blocking concurrent execution of data fetchers | LangGraph parallel fan-out/fan-in across flight, hotel, place, and weather nodes (`asyncio.gather` for geocoding in `prepare`) |
 | **FX & Currencies** | ExchangeRate-API with Frankfurter and offline fallback | `exchangerate-api.com` + `api.frankfurter.dev` |
 | **Budget Solvers** | Mathematical optimization; zero LLM arithmetic | Deterministic scoring algorithm in `app/optimizer.py` |
 | **Output Integrity** | Grounding coordinates and dropping unverified entities | Difflib similarity matching against verified OSM coordinates |
