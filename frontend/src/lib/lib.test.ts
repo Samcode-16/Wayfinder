@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initialState, reducer, type AgentState } from './agent';
+import { getHealth, sendItineraryEmail, streamChat } from './api';
+import { clock, dateRange, duration, money, parseDay } from './format';
 import { buildICS } from './ics';
 import { parseBlock, parseSSE } from './sse';
 import type { TripData } from './types';
@@ -135,5 +137,63 @@ describe('ics', () => {
     expect(ics).toContain('DTEND;VALUE=DATE:20261202');
     expect(ics).toContain('SUMMARY:Amsterdam\\, with canals\\; museums');
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
+  });
+});
+
+describe('format', () => {
+  it('formats currency, durations, clocks, and local date ranges', () => {
+    expect(money(1234.6, 'INVALID')).toBe('1235 INVALID');
+    expect(duration(150)).toBe('2h 30m');
+    expect(duration(120)).toBe('2h');
+    expect(clock('2026-11-01 09:45')).toBe('09:45');
+    expect(clock(null)).toBeNull();
+
+    const d = parseDay('2026-11-05');
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 10, 5]);
+    expect(dateRange('2026-11-01', '2026-11-05')).toContain('1–5');
+    expect(dateRange('2026-11-28', '2026-12-03')).toContain('28');
+  });
+});
+
+describe('reducer email interrupts', () => {
+  it('handles ask_email and email_confirmation interrupts', () => {
+    const started = reducer(initialState, { type: 'run_start', mode: 'full' });
+    const ask = reducer(started, {
+      type: 'interrupt',
+      value: { type: 'ask_email', message: 'What email address?' },
+    });
+    expect(ask.items.map((i) => i.type).slice(-2)).toEqual(['assistant', 'email_prompt']);
+
+    const conf = reducer(ask, {
+      type: 'interrupt',
+      value: { type: 'email_confirmation', message: 'Sent!', email: 'a@b.com' },
+    });
+    expect(conf.items.at(-1)).toMatchObject({ type: 'assistant', text: 'Sent!' });
+  });
+});
+
+describe('api client', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches health, streams chat SSE, and handles email errors', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', llm_providers: ['groq'], live_travel_data: false }) })
+      .mockResolvedValueOnce({ ok: true, body: streamOf('event: thread\ndata: {"thread_id":"t1"}\n\nevent: done\ndata: {}\n\n') })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ detail: 'Invalid email' }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const h = await getHealth();
+    expect(h.status).toBe('ok');
+
+    const events = [];
+    for await (const ev of streamChat({ message: 'hi' }, new AbortController().signal)) events.push(ev);
+    expect(events).toEqual([
+      { event: 'thread', data: { thread_id: 't1' } },
+      { event: 'done', data: {} },
+    ]);
+
+    await expect(sendItineraryEmail({ email: 'bad' })).rejects.toThrow('Invalid email');
   });
 });
